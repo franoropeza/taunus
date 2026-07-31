@@ -1,0 +1,20 @@
+# Variables de entorno y claves privadas
+.env
+*.env
+.streamlit/secrets.toml
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Chunks temporales de PDF
+temp_chunks/
+
+# Artefactos locales de QA
+.tmp-edge-profile*/
+streamlit_ford_qa.png
+
+# Archivos de entorno virtual
+venv/
+.venv/
