@@ -18,7 +18,6 @@ import base64
 import subprocess
 import tempfile
 import warnings
-from io import BytesIO
 from pathlib import Path
 from PIL import Image
 
@@ -27,6 +26,8 @@ warnings.filterwarnings("ignore")
 import streamlit as st
 from dotenv import load_dotenv
 from thefuzz import fuzz
+from context_builder import build_catalog_context
+from media_utils import image_to_base64_data_url
 
 # Cargar variables de entorno (.env)
 load_dotenv()
@@ -174,8 +175,29 @@ st.markdown("""
     section[data-testid="stSidebar"] * {
         color: #ffffff;
     }
-    section[data-testid="stSidebar"] input {
+    input,
+    textarea,
+    [contenteditable="true"],
+    div[data-baseweb="input"] input,
+    div[data-baseweb="textarea"] textarea,
+    div[data-testid="stChatInput"] textarea,
+    section[data-testid="stSidebar"] input,
+    section[data-testid="stSidebar"] textarea {
+        background-color: #ffffff !important;
         color: var(--ford-ink);
+    }
+    input::placeholder,
+    textarea::placeholder,
+    div[data-testid="stChatInput"] textarea::placeholder {
+        color: #60758f !important;
+        opacity: 1;
+    }
+    div[data-baseweb="input"],
+    div[data-baseweb="textarea"],
+    div[data-testid="stChatInput"] {
+        background-color: #ffffff !important;
+        color: var(--ford-ink) !important;
+        border-color: var(--ford-line) !important;
     }
     .stTabs [data-baseweb="tab-list"] {
         gap: 12px;
@@ -325,13 +347,6 @@ def retrieve_relevant_markdown_sections(query: str, md_text: str, max_chars: int
     return result
 
 
-def image_to_base64_data_url(image: Image.Image) -> str:
-    buffered = BytesIO()
-    image.convert("RGB").save(buffered, format="JPEG")
-    img_str = base64.b64encode(buffered.getvalue()).decode("utf-8")
-    return f"data:image/jpeg;base64,{img_str}"
-
-
 def get_groq_client(api_key: str):
     try:
         from groq import Groq
@@ -457,11 +472,16 @@ def main():
                 if st.button("🔎 Analizar e Identificar Pieza", type="primary", use_container_width=True):
                     with st.spinner("🧠 Analizando geometría física con IA..."):
                         try:
-                            catalog_context_str = json.dumps(catalog_data if catalog_data else [], ensure_ascii=False)
+                            catalog_context_str = build_catalog_context(
+                                catalog_data,
+                                "repuesto pieza componente ford taunus",
+                                limit=30,
+                                max_chars=6_000,
+                            )
                             system_prompt_vision = "Eres un experto mecánico. Compara la foto con la base del Ford Taunus. Identifica código, nombre exacto de la pieza, página del manual y responde con la estructura requerida."
 
-                            prompt_text = f"""Base de Datos de Piezas Taunus (JSON):
-```json
+                            prompt_text = f"""Índice compacto de piezas Taunus:
+```text
 {catalog_context_str}
 ```
 
@@ -560,7 +580,12 @@ Analiza la imagen adjunta y responde indicando:
                 with st.spinner("Buscando en el manual OCR y catálogo técnico..."):
                     try:
                         relevant_md_sections = retrieve_relevant_markdown_sections(user_query, md_text) if md_text else ""
-                        catalog_context_str = json.dumps(catalog_data if catalog_data else [], ensure_ascii=False)
+                        catalog_context_str = build_catalog_context(
+                            catalog_data,
+                            user_query,
+                            limit=35,
+                            max_chars=8_000,
+                        )
 
                         chat_system_instruction = """Eres un mecánico maestro especialista en Ford Taunus (modelos 1970-1983).
 Cuentas con dos fuentes de información oficiales:
@@ -575,7 +600,7 @@ Al responder:
                         rag_prompt = f"""--- CONTEXTO EXTRAÍDO DEL MANUAL DE TALLER Y DESPIECE (MARKDOWN OCR) ---
 {relevant_md_sections}
 
---- CATÁLOGO ESTRUCTURADO DE PIEZAS (JSON) ---
+--- CATÁLOGO RELEVANTE DE PIEZAS ---
 {catalog_context_str}
 
 --- PREGUNTA DEL USUARIO ---
