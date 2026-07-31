@@ -28,6 +28,7 @@ from dotenv import load_dotenv
 from thefuzz import fuzz
 from context_builder import build_catalog_context
 from media_utils import image_to_base64_data_url
+from rag_prompts import GROUNDED_CHAT_SYSTEM_INSTRUCTION, build_grounded_rag_prompt
 
 # Cargar variables de entorno (.env)
 load_dotenv()
@@ -198,6 +199,20 @@ st.markdown("""
         background-color: #ffffff !important;
         color: var(--ford-ink) !important;
         border-color: var(--ford-line) !important;
+    }
+    div[data-testid="stChatMessage"] {
+        background-color: #ffffff !important;
+        border: 1px solid var(--ford-line);
+        border-radius: 8px;
+        color: var(--ford-ink) !important;
+        box-shadow: 0 8px 24px -24px rgba(0, 52, 120, 0.8);
+    }
+    div[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"],
+    div[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] * {
+        color: var(--ford-ink) !important;
+    }
+    div[data-testid="stChatMessage"]:has(svg) {
+        background-color: var(--surface-soft) !important;
     }
     .stTabs [data-baseweb="tab-list"] {
         gap: 12px;
@@ -587,42 +602,31 @@ Analiza la imagen adjunta y responde indicando:
                             max_chars=8_000,
                         )
 
-                        chat_system_instruction = """Eres un mecánico maestro especialista en Ford Taunus (modelos 1970-1983).
-Cuentas con dos fuentes de información oficiales:
-1. El texto completo del manual de taller y despiece en Markdown.
-2. El catálogo estructurado de piezas en JSON.
-
-Al responder:
-- Da instrucciones mecánicas paso a paso y precisas.
-- Cita los números de página, secciones y códigos de parte del manual siempre que estén disponibles.
-- Si la información no está en el manual, indícalo claramente."""
-
-                        rag_prompt = f"""--- CONTEXTO EXTRAÍDO DEL MANUAL DE TALLER Y DESPIECE (MARKDOWN OCR) ---
-{relevant_md_sections}
-
---- CATÁLOGO RELEVANTE DE PIEZAS ---
-{catalog_context_str}
-
---- PREGUNTA DEL USUARIO ---
-{user_query}
-"""
-
-                        if engine_type == "groq":
-                            client = get_groq_client(active_key)
-                            response = client.chat.completions.create(
-                                model=GROQ_CHAT_MODEL,
-                                messages=[
-                                    {"role": "system", "content": chat_system_instruction},
-                                    {"role": "user", "content": rag_prompt}
-                                ],
-                                temperature=0.3
-                            )
-                            answer = response.choices[0].message.content
+                        if not relevant_md_sections.strip():
+                            answer = "No encontré esa información en el manual cargado. Probá reformular la consulta con términos del manual o una pieza específica."
                         else:
-                            import google.generativeai as genai
-                            genai.configure(api_key=active_key)
-                            model = genai.GenerativeModel("gemini-1.5-flash", system_instruction=chat_system_instruction)
-                            answer = model.generate_content(rag_prompt).text
+                            rag_prompt = build_grounded_rag_prompt(
+                                relevant_md_sections,
+                                catalog_context_str,
+                                user_query,
+                            )
+
+                            if engine_type == "groq":
+                                client = get_groq_client(active_key)
+                                response = client.chat.completions.create(
+                                    model=GROQ_CHAT_MODEL,
+                                    messages=[
+                                        {"role": "system", "content": GROUNDED_CHAT_SYSTEM_INSTRUCTION},
+                                        {"role": "user", "content": rag_prompt}
+                                    ],
+                                    temperature=0.1
+                                )
+                                answer = response.choices[0].message.content
+                            else:
+                                import google.generativeai as genai
+                                genai.configure(api_key=active_key)
+                                model = genai.GenerativeModel("gemini-1.5-flash", system_instruction=GROUNDED_CHAT_SYSTEM_INSTRUCTION)
+                                answer = model.generate_content(rag_prompt).text
 
                         st.markdown(answer)
                         st.session_state.messages.append({"role": "assistant", "content": answer})
